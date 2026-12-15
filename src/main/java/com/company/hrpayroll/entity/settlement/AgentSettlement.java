@@ -13,7 +13,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 // What one agent is paid for one period. The agent pays their own employees from this amount:
-// salaries (monthly salary / days in month x days paid) + PAYE + NSSF + NITA + agent fee + VAT
+// salaries (monthly salary / 30 x days paid) + PAYE + NSSF + NITA + agent fee + VAT
 //   - loans - damages - advances
 // Runs made before 2026-11-19 paid days worked x one daily rate instead (payBasis DAILY_RATE); their
 // figures are kept and shown as they were.

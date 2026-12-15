@@ -151,6 +151,19 @@ public class BiometricSyncServiceImpl implements BiometricSyncService {
                 .findFirstByEmployeeIdAndAttendanceDateAndClockOutIsNullOrderByClockInDesc(
                         employee.getId(), eventTime.toLocalDate());
         if (alreadyOpen.isPresent()) {
+            // Out on lunch or a temporary check-out, and this PC did not know yet (the step-out was made on the
+            // branch's other PC): coming in again is their return. Recorded as such, so the day ends in the right
+            // state whichever PC each step was made on, and nothing is duplicated.
+            var stillOut = checkoutRepository
+                    .findFirstByAttendanceIdAndCheckedInAtIsNullOrderByCheckedOutAtDesc(alreadyOpen.get().getId());
+            if (stillOut.isPresent()) {
+                AttendanceCheckout out = stillOut.get();
+                out.setCheckedInAt(eventTime.isBefore(out.getCheckedOutAt()) ? out.getCheckedOutAt() : eventTime);
+                out.setReturnEventId(request.eventId());
+                checkoutRepository.save(out);
+                log.info("Check-in {} for employee {} recorded as the return from a break", request.eventId(), employee.getId());
+                return alreadyOpen.get();
+            }
             log.info("Check-in {} for employee {} absorbed: already checked in", request.eventId(), employee.getId());
             return alreadyOpen.get();
         }

@@ -295,6 +295,80 @@ public class AttendanceDashboardServiceImpl implements AttendanceDashboardServic
         return new AgentToday(employeeIds.size(), reported, currentlyIn);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDay agentDay(Long agentId, LocalDate requested) {
+        LocalDate today = businessClock.today();
+        LocalDate date = requested != null ? requested : today;
+        if (date.isAfter(today)) throw new InvalidOperationException("Choose today or an earlier day");
+
+        List<Employee> staff = agentId == null ? List.of() : employeeRepository.findByAgentId(agentId).stream()
+                .filter(employee -> "ACTIVE".equals(employee.getEmploymentStatus()))
+                .toList();
+        List<Long> ids = staff.stream().map(Employee::getId).toList();
+        Map<Long, Branch> branches = branchesById(staff.stream().map(Employee::getBranchId).filter(java.util.Objects::nonNull).collect(Collectors.toSet()));
+
+        List<Attendance> rows = ids.isEmpty() ? List.of() : attendanceRepository.findByEmployeeIdInAndAttendanceDateBetween(ids, date, date);
+        java.util.Set<Long> off = offDayRepository.findByStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateAsc(date, date).stream()
+                .map(com.company.hrpayroll.entity.offday.OffDay::getEmployeeId)
+                .filter(ids::contains)
+                .collect(Collectors.toSet());
+
+        Map<Long, Employee> byId = staff.stream().collect(Collectors.toMap(Employee::getId, e -> e));
+        Map<Long, Branch> recordBranches = new java.util.HashMap<>(branches);
+        recordBranches.putAll(branchesById(rows.stream().map(Attendance::getBranchId).filter(java.util.Objects::nonNull).collect(Collectors.toSet())));
+        Map<Long, List<CheckoutItem>> checkouts = rows.isEmpty() ? Map.of() : checkoutRepository
+                .findByAttendanceIdInOrderByCheckedOutAtAsc(rows.stream().map(Attendance::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(AttendanceCheckout::getAttendanceId,
+                        Collectors.mapping(AttendanceDashboardServiceImpl::checkoutItem, Collectors.toList())));
+        List<RecordItem> records = rows.stream()
+                .filter(a -> a.getClockIn() != null)
+                .sorted(java.util.Comparator.comparing(Attendance::getClockIn))
+                .map(a -> recordItem(a, byId, recordBranches, checkouts.getOrDefault(a.getId(), List.of())))
+                .toList();
+
+        // Each person once: on site (an open record), checked out, off (no record), or not in yet.
+        Map<Long, String> status = new java.util.HashMap<>();
+        for (Employee e : staff) {
+            List<Attendance> mine = rows.stream().filter(a -> a.getEmployeeId().equals(e.getId()) && a.getClockIn() != null).toList();
+            if (mine.stream().anyMatch(a -> a.getClockOut() == null)) status.put(e.getId(), "IN");
+            else if (!mine.isEmpty()) status.put(e.getId(), "OUT");
+            else if (off.contains(e.getId())) status.put(e.getId(), "OFF");
+            else status.put(e.getId(), "NONE");
+        }
+        java.util.function.BiFunction<java.util.Collection<Long>, String, Integer> count = (who, s) ->
+                (int) who.stream().filter(id -> s.equals(status.get(id))).count();
+
+        int in = count.apply(ids, "IN"), out = count.apply(ids, "OUT"), none = count.apply(ids, "NONE"), offCount = count.apply(ids, "OFF");
+        int expected = ids.size() - offCount;
+        int reported = in + out;
+        int rate = expected <= 0 ? 0 : (int) Math.round(Math.min(reported, expected) * 100.0 / expected);
+
+        Map<Long, List<Long>> byBranch = staff.stream().filter(e -> e.getBranchId() != null)
+                .collect(Collectors.groupingBy(Employee::getBranchId, java.util.LinkedHashMap::new, Collectors.mapping(Employee::getId, Collectors.toList())));
+        List<com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDayBranch> perBranch = byBranch.entrySet().stream()
+                .map(entry -> new com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDayBranch(
+                        entry.getKey(),
+                        branches.get(entry.getKey()) != null ? branches.get(entry.getKey()).getName() : null,
+                        entry.getValue().size(),
+                        count.apply(entry.getValue(), "IN"), count.apply(entry.getValue(), "OUT"),
+                        count.apply(entry.getValue(), "NONE"), count.apply(entry.getValue(), "OFF")))
+                .sorted(java.util.Comparator.comparing(b -> b.branchName() == null ? "" : b.branchName()))
+                .toList();
+
+        List<com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDayEmployee> people = staff.stream()
+                .sorted(java.util.Comparator.comparing(Employee::getFullName, String.CASE_INSENSITIVE_ORDER))
+                .map(e -> new com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDayEmployee(
+                        e.getId(), e.getFullName(), e.getEmployeeNumber(), e.getPosition(), e.getBranchId(),
+                        branches.get(e.getBranchId()) != null ? branches.get(e.getBranchId()).getName() : null,
+                        off.contains(e.getId())))
+                .toList();
+
+        return new com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDay(
+                date, businessClock.now(), ids.size(), expected, reported, in, out, none, offCount, rate, perBranch, people, records);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     // A Branch Manager or Back Office login only ever sees its own branch, whatever branchId it passes.

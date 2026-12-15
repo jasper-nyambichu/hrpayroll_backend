@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * The payment formula, and nothing else — no database and no state changes:
  *
- *   pay      = employee's monthly salary / days in the month x days paid (days worked + off days)
+ *   pay      = employee's monthly salary / 30 x days paid (days worked + off days); 30 days or a whole shorter month = salary
  *   subtotal = pay + PAYE + NSSF + NITA + agent fee
  *   VAT      = subtotal x VAT rate
  *   payable  = subtotal + VAT - loans - damages - advances
@@ -87,8 +87,11 @@ public class AgentSettlementCalculator {
     // all: one that does not fit waits for the next period.
     //
     // Pay is the employee's own monthly salary (recorded when they were added), for the days paid: the days they
-    // worked plus their off days, never more than the days in the period. A whole month at work pays the whole
-    // salary; an employee without a recorded salary is paid nothing and the preview says so.
+    // worked plus their off days, at salary / 30 a day. A whole month at work pays the whole salary; an employee
+    // without a recorded salary is paid nothing and the preview says so.
+    /** Every month is paid on 30 days: daily rate = monthly salary / 30. */
+    public static final BigDecimal DAYS_IN_PAY_MONTH = BigDecimal.valueOf(30);
+
     public EmployeeLine calculateEmployee(
             CompanySettings settings,
             BigDecimal monthlySalary,
@@ -102,11 +105,14 @@ public class AgentSettlementCalculator {
         BigDecimal salary = monthlySalary != null ? monthlySalary : BigDecimal.ZERO;
         int worked = Math.min(daysWorked, periodDays);
         int off = Math.max(0, Math.min(offDaysPaid, periodDays - worked));
-        BigDecimal dailyRate = salary.divide(BigDecimal.valueOf(Math.max(daysInMonth, 1)), 2, RoundingMode.HALF_UP);
-        BigDecimal pay = (worked + off) >= daysInMonth
+        // A day is always a thirtieth of the monthly salary (12,000 a month is 400.00 a day), whatever the length
+        // of the month. A whole month paid is exactly the salary: 30 days or more in a 31-day month, or every day of
+        // February, never more than the salary.
+        BigDecimal dailyRate = salary.divide(DAYS_IN_PAY_MONTH, 2, RoundingMode.HALF_UP);
+        int paid = worked + off;
+        BigDecimal pay = paid >= Math.min(DAYS_IN_PAY_MONTH.intValue(), Math.max(daysInMonth, 1))
                 ? salary.setScale(2, RoundingMode.HALF_UP)
-                : salary.multiply(BigDecimal.valueOf(worked + off))
-                        .divide(BigDecimal.valueOf(Math.max(daysInMonth, 1)), 2, RoundingMode.HALF_UP);
+                : salary.multiply(BigDecimal.valueOf(paid)).divide(DAYS_IN_PAY_MONTH, 2, RoundingMode.HALF_UP);
 
         BigDecimal nssf = statutoryDeductionCalculator.calculateConfigured(pay, settings.getNssfMode(), settings.getNssfValue());
         BigDecimal paye = statutoryDeductionCalculator.calculatePaye(pay, nssf, BigDecimal.ZERO, BigDecimal.ZERO);

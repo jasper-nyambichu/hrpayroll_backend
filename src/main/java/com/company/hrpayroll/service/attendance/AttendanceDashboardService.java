@@ -14,4 +14,7 @@ public interface AttendanceDashboardService {
     List<DeviceItem> devices(Long branchId);
     List<SyncFailureItem> failures();
     AgentToday agentToday(Long agentId);
+
+    // The day (today unless a date is given) of one agent's own employees, at every branch.
+    com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDay agentDay(Long agentId, LocalDate date);
 }

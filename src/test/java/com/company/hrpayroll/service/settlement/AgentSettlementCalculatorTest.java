@@ -78,6 +78,24 @@ class AgentSettlementCalculatorTest {
     }
 
     @Test
+    void aDayIsAlwaysAThirtiethOfTheSalaryEvenInA31DayMonth() {
+        // 12,000 a month, one day in December (31 days): 400.00, not 387.10.
+        AgentSettlementCalculator.EmployeeLine one = calculator.calculateEmployee(settings(), kes("12000"), 1, 0, 31, 31, List.of(), List.of());
+        assertKes("400.00", one.dailyRate());
+        assertKes("400.00", one.pay());
+        AgentSettlementCalculator.EmployeeLine ten = calculator.calculateEmployee(settings(), kes("12000"), 10, 0, 31, 31, List.of(), List.of());
+        assertKes("4000.00", ten.pay());
+    }
+
+    @Test
+    void thirtyDaysOfALongMonthOrAllOfFebruaryPayTheWholeSalary() {
+        assertKes("12000.00", calculator.calculateEmployee(settings(), kes("12000"), 30, 0, 31, 31, List.of(), List.of()).pay());
+        assertKes("12000.00", calculator.calculateEmployee(settings(), kes("12000"), 31, 0, 31, 31, List.of(), List.of()).pay());
+        assertKes("12000.00", calculator.calculateEmployee(settings(), kes("12000"), 28, 0, 28, 28, List.of(), List.of()).pay());
+        assertKes("11600.00", calculator.calculateEmployee(settings(), kes("12000"), 29, 0, 31, 31, List.of(), List.of()).pay());
+    }
+
+    @Test
     void anEmployeeWithoutASalaryIsPaidNothing() {
         AgentSettlementCalculator.EmployeeLine line = line(null, 30, 0, List.of(), List.of());
         assertKes("0", line.pay());

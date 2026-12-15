@@ -39,6 +39,15 @@ public class AttendanceDashboardController {
         return ApiResponse.success(dashboardService.agentToday(accessGuard.currentAgentId()));
     }
 
+    // The agent's own employees' day at every branch: counts, each branch, everyone, and each record with its breaks.
+    @GetMapping("/my-agent-day")
+    @PreAuthorize("hasRole('AGENT')")
+    public ApiResponse<com.company.hrpayroll.dto.response.attendance.AttendanceDashboardDtos.AgentDay> myAgentDay(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
+    ) {
+        return ApiResponse.success(dashboardService.agentDay(accessGuard.currentAgentId(), date));
+    }
+
     @GetMapping("/summary")
     @PreAuthorize(VIEW_ROLES)
     public ApiResponse<DashboardSummary> summary(
